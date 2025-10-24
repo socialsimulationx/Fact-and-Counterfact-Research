@@ -1,0 +1,294 @@
+globals
+[
+  battle-over
+  box-edge
+  percent-civilians percent-killers
+]
+breed [civilians civilian ]
+breed [killers killer]
+breed [ flashes flash ]
+
+flashes-own [birthday]
+turtles-own [
+  target
+  blood
+  power
+  last-collision
+  init-blood]
+
+to setup
+  ca
+  ask patches [set pcolor gray]
+  set box-edge (round (max-pxcor * box-size / 100))
+  make-box
+  create-civilians civilians-count
+  set-default-shape flashes "square"
+  set-default-shape civilians "circle"
+  set-default-shape killers  "triangle"
+  ask civilians [set color cyan  random-blood random-position  recolor  ]
+  killer-position-setting
+  ask civilians [ init civilians-power last-collision ]
+  ask killers [initial killers-blood killers-power]
+  set battle-over false
+  reset-ticks
+
+end
+
+
+to go
+  if battle-over [stop]
+
+  ask-concurrent killers [ fight]
+  ask-concurrent civilians [check-for-collision
+      move
+      ]
+  ask-concurrent turtles [
+    if blood <= 0 [die]
+   ]
+   tick
+   ask flashes with [ticks - birthday > 0.7][
+     die ]
+   display
+
+end
+
+
+
+
+to make-box
+  ask patches with [ ((abs pxcor = box-edge) and (abs pycor <= box-edge)) or
+                     ((abs pycor = box-edge) and (abs pxcor <= box-edge)) ]
+    [ set pcolor black
+       ]
+end
+
+
+to bounce  ;; particle procedure
+  ;; get the coordinates of the patch we'll be on if we go forward 1
+  let new-patch patch-ahead 1
+  let new-px [pxcor] of new-patch
+  let new-py [pycor] of new-patch
+  ;; if we're not about to hit a wall, we don't need to do any further checks
+  if not shade-of? black [pcolor] of new-patch
+    [ stop ]
+  ;; if hitting left or right wall, reflect heading around x axis
+   if (abs new-px = box-edge)
+    [ set heading (- heading) ]
+  ;; if hitting top or bottom wall, reflect heading around y axis
+  if (abs new-py = box-edge)
+    [ set heading (180 - heading)]
+
+
+end
+
+;
+to random-position ;; particle procedure
+  setxy ((1 - box-edge) + random-float ((2 * box-edge) - 2))
+        ((1 - box-edge) + random-float ((2 * box-edge) - 2))
+
+end
+
+to killer-position-setting ;; particle procedure
+  if (killers-position = "random-killers" ) [killer-random-position]
+  if (killers-position = "focus" )          [killer-focus-position]
+  if (killers-position = "scatter" )          [killer-scatter-position]
+end
+
+to killer-random-position
+
+  create-killers killers-count
+  ask killers [
+     set size 1.5
+    set color magenta
+    setxy ((1 - box-edge) + random-float ((2 * box-edge) - 2))
+    ((1 - box-edge) + random-float ((2 * box-edge) - 2)) ]
+end
+
+to killer-focus-position
+  create-killers killers-count
+   [set color magenta
+    setxy ((random-float 2)  - 1) ((random-float 2)  - 1)
+   set size 1.5]
+
+end
+
+to killer-scatter-position
+
+  ifelse killers-count = 4 [
+  create-killers 1 [
+     set size 1.5
+    set color magenta
+    setxy (box-edge - 2 )(box-edge - 2)
+  ]
+   create-killers 1 [
+     set size 1.5
+    set color magenta
+    setxy (2 - box-edge  )(box-edge - 2)
+  ]
+    create-killers 1 [
+     set size 1.5
+    set color magenta
+    setxy (box-edge - 2 )(2 - box-edge)
+  ]
+   create-killers 1 [
+     set size 1.5
+    set color magenta
+    setxy (2 - box-edge)(2 - box-edge)
+  ]
+  ]
+  [ let mylist [11 12 13 -11 -12 -13]
+    create-killers killers-count [
+     set size 1.5
+    set color magenta
+    setxy  one-of mylist one-of mylist
+  ]]
+end
+
+
+
+to init [ initial-power civilians-last-collision]
+  set power initial-power
+  set last-collision nobody
+end
+
+
+to initial [initial-blood initial-power]
+ set target nobody
+ set blood initial-blood
+ set power initial-power
+end
+
+
+to random-blood
+  set init-blood random civilians-blood + 50
+  set blood init-blood
+end
+
+
+
+to recolor  ;; particle procedure
+  let values [ blood ] of civilians
+  let lower-limit mean values - 3 * standard-deviation values
+  let upper-limit mean values + 3 * standard-deviation values
+  set color scale-color color blood (lower-limit - 1) (upper-limit + 1)
+end
+
+
+to fight
+  if breed = killers [
+  hunt-for-enemy
+  if count civilians-here >= 1
+    [ attack-enemy power ]
+  if not any-enemy [
+   set battle-over true
+   stop
+   ]
+    ]
+
+end
+
+
+to hunt-for-enemy
+ set target nearest-enemy
+ if nobody = target [stop]
+ facexy [xcor] of target [ycor] of target
+  if count killers-on patch-here > 1
+  [set heading random 360]
+ bounce
+ fd random-float 0.1 + 0.9
+ set blood blood - 0
+end
+
+
+to attack-enemy [damage]
+ if not (nobody = target)
+ [ask target [suffer-attack damage]]
+end
+
+to suffer-attack [damage]
+  set blood (blood - damage)
+
+end
+
+
+to check-for-collision
+  if count other civilians-here = 1
+  [
+    let candidate one-of other civilians-here with
+      [who < [who] of myself and myself != last-collision]
+    if (candidate != nobody)
+    [
+      collide-with candidate
+      set last-collision candidate
+      ask candidate [ set last-collision myself ]
+    ]
+  ]
+end
+
+
+to collide-with [other-civilians]
+  set blood (blood - civilians-power)
+  set heading random 360
+end
+
+
+to move
+  ifelse civilians-move?
+  [  bounce
+
+    fd random-float 0.1 + 0.9
+    set blood blood - 0 ]
+  [fd 0
+   if not any-enemy [
+   set battle-over true
+      stop ]
+  ]
+end
+
+
+to-report any-enemy
+  ifelse breed = killers
+  [report any? civilians]
+  [report any? killers]
+end
+
+to-report one-of-enemy-here
+ if breed = killers
+
+ [report one-of civilians-here]
+end
+
+to-report nearest-enemy
+  let x xcor
+  let y ycor
+  if breed = killers
+  [report one-of (civilians with-min [distancexy x y])]
+end
+
+to-report killer-blood
+  report sum [ blood ] of killers
+end
+to-report percent-civilian
+  report  (count civilians / ( civilians-count  )) * 100
+end
+
+to-report percent-killer
+   report  (count  killers / (count turtles)) * 100
+end
+
+to-report deaths
+  report civilians-count - count civilians
+end
+
+to-report injuries
+  report count civilians with [blood < init-blood]
+end
+
+to-report deaths-rate
+  report (civilians-count - count civilians) / civilians-count
+end
+
+to-report injuries-rate
+  report  (count civilians with [blood < init-blood] ) / civilians-count
+end
+
